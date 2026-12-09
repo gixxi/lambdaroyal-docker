@@ -1,48 +1,56 @@
-FROM debian:jessie
-MAINTAINER Christian Meichsner <christian.meichsner@live.com>
+FROM debian:trixie
+LABEL maintainer="Christian Meichsner <christian.meichsner@live.com>"
 
 # Build instructions
-# sudo docker build -t vlic/vlic_base:v4 .
+# Single architecture (current platform):
+#   docker build -t gixxi/vlic_base:v5 .
+#
+# Multi-architecture (amd64 + arm64):
+#   docker buildx create --use --name multiarch-builder  # First time only
+#   docker buildx build --platform linux/amd64,linux/arm64 -t gixxi/vlic_base:v5 --push .
+#
+# Or for local testing without push:
+#   docker buildx build --platform linux/amd64,linux/arm64 -t gixxi/vlic_base:v5 --load .
+# Test:
+#   docker run -it gixxi/vlic_base:v5 bash
+# where: 
+#   amd64: docker run -it --rm --platform linux/amd64 gixxi/vlic_base:v5 bash
+#   arm64: docker run -it --rm --platform linux/arm64 gixxi/vlic_base:v5 bash
+
 
 # Install utilities
 RUN echo 'LANG="en_US.UTF-8"' > /etc/default/locale && \
-    sed -i 's/# \(.*multiverse$\)/\1/g' /etc/apt/sources.list && \
     apt-get update && \
-    apt-get install -y --force-yes \
+    apt-get install -y \
     build-essential \
-    software-properties-common \
-    apt-transport-https \
     curl \
     wget \
     git \
     unzip \
+    vim \
+    emacs \
     pwgen
 
-#Install Java 64bit
+#Install OpenJDK 25
 RUN \
-        wget --header "Cookie: oraclelicense=accept-securebackup-cookie" "http://download.oracle.com/otn-pub/java/jdk/8u161-b12/2f38c3b165be4555a1fa6e98c45e0808/jdk-8u161-linux-x64.tar.gz" && \
-	mkdir -p /opt/jdk && \
-	tar -zxf jdk-8u161-linux-x64.tar.gz -C /opt/jdk && \
-	rm jdk-8u161-linux-x64.tar.gz
-
-RUN \
-        update-alternatives --install /usr/bin/java java /opt/jdk/jdk1.8.0_161/bin/java 100 && \
-        update-alternatives --install /usr/bin/javac javac /opt/jdk/jdk1.8.0_161/bin/javac 100
-
-#Install Java 32bit
-RUN \
-        wget --header "Cookie: oraclelicense=accept-securebackup-cookie" "http://download.oracle.com/otn-pub/java/jdk/8u161-b12/2f38c3b165be4555a1fa6e98c45e0808/jdk-8u161-linux-i586.tar.gz" && \
-        mkdir -p /opt/jdk-i586 && \
-	tar -zxf jdk-8u161-linux-i586.tar.gz -C /opt/jdk-i586 && \
-	rm jdk-8u161-linux-i586.tar.gz
-RUN \
-	update-alternatives --install /usr/bin/java-i586 java-i586 /opt/jdk-i586/jdk1.8.0_161/bin/java 100 && \
-	update-alternatives --install /usr/bin/javac-i586 javac-i586 /opt/jdk-i586/jdk1.8.0_161/bin/javac 100
+        ARCH=$(dpkg --print-architecture) && \
+        if [ "$ARCH" = "amd64" ]; then \
+            JDK_ARCH="x64"; \
+        elif [ "$ARCH" = "arm64" ]; then \
+            JDK_ARCH="aarch64"; \
+        else \
+            JDK_ARCH="x64"; \
+        fi && \
+        wget -q -O /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/linux/${JDK_ARCH}/jdk/hotspot/normal/eclipse" && \
+        tar -xzf /tmp/jdk25.tar.gz -C /opt && \
+        rm /tmp/jdk25.tar.gz && \
+        mv /opt/jdk-* /opt/jdk25 && \
+        update-alternatives --install /usr/bin/java java /opt/jdk25/bin/java 200 && \
+        update-alternatives --install /usr/bin/javac javac /opt/jdk25/bin/javac 200
 
 #Install Leinigen
 RUN \
-	if [ ! -d "bin"]; then mkdir bin; fi && \
-	wget https://raw.githubusercontent.com/technomancy/leiningen/stable/bin/lein -O bin/lein && \
-	chmod a+x bin/lein && \
-	export PATH=$PATH:bin && \
-	bash lein
+	mkdir -p /usr/local/bin && \
+	wget https://raw.githubusercontent.com/technomancy/leiningen/stable/bin/lein -O /usr/local/bin/lein && \
+	chmod a+x /usr/local/bin/lein && \
+	LEIN_ROOT=1 /usr/local/bin/lein
